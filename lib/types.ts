@@ -74,7 +74,7 @@ export type Alert = { id: number; kind: "ready" | "stuck" | "done" | "limit"; ti
 
 export type Day = { date: string; opened: number; needed: number; cost: number };
 export type RepoStat = { repo: string; opened: number; needed: number; cost: number };
-export type Dashboard = { days: Day[]; repos: RepoStat[]; typicalMinutes: number | null; spent: number; monthlyLimit: number; places: number };
+export type Dashboard = { days: Day[]; repos: RepoStat[]; typicalMinutes: number | null; spent: number; monthlyLimit: number; places: number; busy: number };
 
 export type Person = { username: string; role: "admin" | "member"; disabled: boolean; spent: number; monthlyLimit: number };
 export type Invite = { id: number; name: string; reset: boolean; expiresAt: string };

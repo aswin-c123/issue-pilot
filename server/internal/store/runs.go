@@ -60,7 +60,17 @@ const runColumns = `r.id::text, r.user_id, r.repo_id, r.repo, r.number, r.title,
 	case when r.status='queued' then (select count(*) from runs q where q.status='queued' and (q.queued_at, q.id) <= (r.queued_at, r.id)) else 0 end::int as position`
 
 func (s *Store) Runs(ctx context.Context, userID int64) ([]Run, error) {
-	return many[Run](ctx, s.db, `select `+runColumns+` from runs r where r.user_id=$1 order by r.created_at desc limit 200`, userID)
+	runs, err := many[Run](ctx, s.db, `select `+runColumns+` from runs r where r.user_id=$1 order by r.created_at desc limit 200`, userID)
+	// Browsers ask for this list every few seconds, and show the code only for the newest run of an issue.
+	newest := map[string]bool{}
+	for i := range runs {
+		if id := runs[i].IssueID(); newest[id] {
+			runs[i].Diff, runs[i].CheckOutput = "", ""
+		} else {
+			newest[id] = true
+		}
+	}
+	return runs, err
 }
 
 func (s *Store) Run(ctx context.Context, userID int64, id string) (Run, error) {
@@ -141,7 +151,7 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (run Run, err error) {
 
 // Claim gives a run to one worker. It fails if another live worker has it, so a job that arrives twice runs once.
 func (s *Store) Claim(ctx context.Context, id, worker string, stale time.Duration) (Run, bool, error) {
-	return one[Run](ctx, s.db, `update runs r set status='running', worker=$2, beat_at=now(), started_at=coalesce(started_at, now())
+	return one[Run](ctx, s.db, `update runs r set status='running', worker=$2, beat_at=now(), started_at=case when r.status='queued' then now() else r.started_at end
 		where r.id::text=$1 and (r.status='queued' or (r.status='running' and (r.beat_at is null or r.beat_at < now() - make_interval(secs => $3))))
 		returning `+runColumns, id, worker, stale.Seconds())
 }
@@ -305,7 +315,8 @@ type Dashboard struct {
 	TypicalMinutes *float64   `json:"typicalMinutes"`
 	Spent          float64    `json:"spent"`
 	MonthlyLimit   float64    `json:"monthlyLimit"`
-	Places         int        `json:"places"` // how many runs can work at once
+	Places         int        `json:"places"` // how many runs can work at once, for everyone together
+	Busy           int        `json:"busy"`   // how many of those places are taken, also by other people
 }
 
 // A finished run either opened a pull request, or needed a person. Runs you stopped yourself count as neither.
@@ -325,6 +336,9 @@ func (s *Store) Dashboard(ctx context.Context, userID int64, days int, tz string
 	}
 	err = s.db.QueryRow(ctx, `select (percentile_cont(0.5) within group (order by extract(epoch from pr_at - started_at) / 60))::float8`+recent+` and pr_at is not null`, userID, days, tz).Scan(&d.TypicalMinutes)
 	if err != nil {
+		return
+	}
+	if err = s.db.QueryRow(ctx, `select count(*) from runs where status='running'`).Scan(&d.Busy); err != nil {
 		return
 	}
 	d.Spent, d.MonthlyLimit, err = s.Spent(ctx, userID)

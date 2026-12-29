@@ -300,7 +300,7 @@ func (s *Server) event(ctx context.Context, kind string, body []byte) error {
 			return err
 		}
 		if kind == "issues" {
-			return s.Runner.Consider(ctx, repo, e.Issue.Issue(repo.Name), true)
+			return s.Runner.Consider(ctx, repo, e.Issue.Issue(repo.Name, s.App.Slug), true)
 		}
 		run, found, err := s.Store.RunByPR(ctx, repo.ID, e.PullRequest.Number)
 		if err != nil || !found {

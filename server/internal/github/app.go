@@ -241,7 +241,7 @@ func (a *App) issuePage(ctx context.Context, token string, repos []store.Repo, i
 		vars[fmt.Sprintf("o%d", i)], vars[fmt.Sprintf("n%d", i)] = owner, name
 		fmt.Fprintf(&params, "$o%d: String!, $n%d: String!, ", i, i)
 		fmt.Fprintf(&fields, `r%d: repository(owner: $o%d, name: $n%d) { issues(first: %d, orderBy: {field: CREATED_AT, direction: DESC}) { totalCount
-			nodes { number title body state createdAt url authorAssociation author { login } labels(first: 10) { nodes { name } } } } } `, i, i, i, perRepo)
+			nodes { number title body state createdAt url authorAssociation author { login __typename } labels(first: 10) { nodes { name } } } } } `, i, i, i, perRepo)
 	}
 	var out struct {
 		Data map[string]*struct {
@@ -251,8 +251,11 @@ func (a *App) issuePage(ctx context.Context, token string, repos []store.Repo, i
 					Number                                     int
 					Title, Body, State, URL, AuthorAssociation string
 					CreatedAt                                  time.Time
-					Author                                     *struct{ Login string }
-					Labels                                     struct{ Nodes []struct{ Name string } }
+					Author                                     *struct {
+						Login    string
+						Typename string `json:"__typename"`
+					}
+					Labels struct{ Nodes []struct{ Name string } }
 				}
 			}
 		}
@@ -271,6 +274,9 @@ func (a *App) issuePage(ctx context.Context, token string, repos []store.Repo, i
 				Author: "deleted user", Trusted: trusted(n.AuthorAssociation), Labels: []string{}, CreatedAt: n.CreatedAt, URL: n.URL}
 			if n.Author != nil {
 				issue.Author = n.Author.Login
+				if n.Author.Typename == "Bot" && n.Author.Login == a.Slug {
+					issue.Author, issue.Trusted = ourName, true
+				}
 			}
 			for _, l := range n.Labels.Nodes {
 				issue.Labels = append(issue.Labels, l.Name)
@@ -295,7 +301,11 @@ type RestIssue struct {
 	PullRequest       json.RawMessage `json:"pull_request"`
 }
 
-func (i RestIssue) Issue(repo string) Issue {
+// Issues raised inside IssuePilot are written by our own App. Only repository owners can do that, so they count as the team's.
+const ourName = "IssuePilot"
+
+// Issue turns GitHub's answer into our shape. slug is our App's name, to recognise our own issues.
+func (i RestIssue) Issue(repo, slug string) Issue {
 	out := newIssue(repo, i.Number, i.Title, "", "deleted user", trusted(i.AuthorAssociation), i.CreatedAt)
 	out.Open, out.URL = i.State == "open", i.HTMLURL
 	if i.Body != nil {
@@ -303,6 +313,9 @@ func (i RestIssue) Issue(repo string) Issue {
 	}
 	if i.User != nil {
 		out.Author = i.User.Login
+		if i.User.Login == slug+"[bot]" { // nobody can have brackets in a username
+			out.Author, out.Trusted = ourName, true
+		}
 	}
 	for _, l := range i.Labels {
 		out.Labels = append(out.Labels, l.Name)
@@ -318,7 +331,7 @@ func (a *App) Issue(ctx context.Context, r store.Repo, number int) (Issue, error
 	if len(i.PullRequest) > 0 {
 		return Issue{}, store.Refuse(400, "That is a pull request, not an issue.")
 	}
-	return i.Issue(r.Name), nil
+	return i.Issue(r.Name, a.Slug), nil
 }
 
 // OpenSince lists issues created after a moment. The regular check uses it to find events that never arrived.
@@ -328,7 +341,7 @@ func (a *App) OpenSince(ctx context.Context, r store.Repo, since time.Time) ([]I
 	issues := []Issue{}
 	for _, i := range list {
 		if len(i.PullRequest) == 0 && !i.CreatedAt.Before(since) { // "since" on GitHub means updated, not created
-			issues = append(issues, i.Issue(r.Name))
+			issues = append(issues, i.Issue(r.Name, a.Slug))
 		}
 	}
 	return issues, err
@@ -337,7 +350,7 @@ func (a *App) OpenSince(ctx context.Context, r store.Repo, since time.Time) ([]I
 func (a *App) Create(ctx context.Context, r store.Repo, title, body string) (Issue, error) {
 	var i RestIssue
 	err := a.repoCall(ctx, r, "issues", "POST", "/issues", map[string]string{"title": title, "body": body}, &i)
-	return i.Issue(r.Name), err
+	return i.Issue(r.Name, a.Slug), err
 }
 
 func (a *App) SetOpen(ctx context.Context, r store.Repo, number int, open bool) (Issue, error) {
@@ -347,7 +360,7 @@ func (a *App) SetOpen(ctx context.Context, r store.Repo, number int, open bool) 
 	}
 	var i RestIssue
 	err := a.repoCall(ctx, r, "issues", "PATCH", fmt.Sprintf("/issues/%d", number), map[string]string{"state": state}, &i)
-	return i.Issue(r.Name), err
+	return i.Issue(r.Name, a.Slug), err
 }
 
 type restPR struct {

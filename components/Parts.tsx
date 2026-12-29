@@ -23,9 +23,10 @@ export function OpenIssue({ issueId, children }: { issueId: string; children: Re
   return <Link className="btn" href="/issues" onClick={open}>{children}</Link>;
 }
 
-/** The places where runs work at the same time. Empty places are shown as free. */
-export function Slots({ runs, places }: { runs: Run[]; places: number }) {
+/** The places where runs work at the same time. Everyone shares them, so some can be busy with another person's run. */
+export function Slots({ runs, places, busy }: { runs: Run[]; places: number; busy: number }) {
   const working = runs.filter((r) => r.status === "running");
+  const others = Math.max(0, busy - working.length);
   return (
     <div className="slots">
       {working.map((run) => (
@@ -36,7 +37,8 @@ export function Slots({ runs, places }: { runs: Run[]; places: number }) {
           <span className="status">{run.stopping ? "Stopping" : STEPS[run.step]}</span>
         </div>
       ))}
-      {Array.from({ length: Math.max(0, places - working.length) }, (_, i) => <div key={i} className="slot free">Free. The next run starts at once.</div>)}
+      {Array.from({ length: others }, (_, i) => <div key={`other${i}`} className="slot free">Busy with another person&apos;s run.</div>)}
+      {Array.from({ length: Math.max(0, places - working.length - others) }, (_, i) => <div key={i} className="slot free">Free. The next run starts at once.</div>)}
     </div>
   );
 }

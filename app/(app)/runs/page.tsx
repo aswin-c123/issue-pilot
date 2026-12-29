@@ -21,7 +21,7 @@ export default function RunsPage() {
       <h1>Agent runs</h1>
       {error && <p className="error" role="alert">{error}</p>}
       {loaded && runs.length === 0 && <p>No runs yet. Open an issue and assign it to the agent, or turn on automatic runs for a repository.</p>}
-      {working && <><h2>Working now</h2><Slots runs={runs} places={0} /></>}
+      {working && <><h2>Working now</h2><Slots runs={runs} places={0} busy={0} /></>}
       {queue.length > 0 && <h2>Waiting in the queue</h2>}
       {queue.map((run) => (
         <div key={run.id} className="runrow">

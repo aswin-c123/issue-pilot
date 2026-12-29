@@ -505,6 +505,67 @@ func TestRestartContinuesTheSameSession(t *testing.T) {
 	}
 }
 
+// Nothing that was already paid for may be lost because a lot of time passed.
+func TestOldRunsStillFinish(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	unchecked := good
+	unchecked.Checks = "failed"
+	w.agent.work = func(_ context.Context, job agent.Job, _ agent.Progress) (agent.Result, error) {
+		if job.Number == 31 {
+			return unchecked, nil
+		}
+		return good, nil
+	}
+	p := w.join("meera", "member", 10, shop)
+	stop := w.start()
+	p.must(200, "POST", "/api/runs", start(shop, 31))
+	id := p.wait(31, "fixed")["id"]
+	stop()
+	w.sql.Exec(ctx, `update runs set started_at = now() - interval '2 hours'`)
+
+	// The server was down for two hours in the middle of this one.
+	other := p.must(200, "POST", "/api/runs", start(shop, 28))["id"].(string)
+	w.db.Claim(ctx, other, "gone", time.Minute)
+	w.sql.Exec(ctx, `update runs set session_id='old', beat_at=null, started_at = now() - interval '2 hours' where id::text=$1`, other)
+
+	w.start()
+	p.must(200, "PATCH", "/api/runs", map[string]any{"id": id, "action": "submit"}) // pressed two hours later
+	p.wait(31, "review")
+	p.wait(28, "review")
+	if w.agent.sessions.Load() != 1 || w.agent.resumed.Load() != 1 {
+		t.Fatal("paid again: sessions", w.agent.sessions.Load(), "resumed", w.agent.resumed.Load())
+	}
+}
+
+func TestPlacesAreShared(t *testing.T) {
+	w := newWorld(t)
+	gate := make(chan struct{})
+	w.agent.work = func(ctx context.Context, _ agent.Job, _ agent.Progress) (agent.Result, error) {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+		}
+		return good, ctx.Err()
+	}
+	w.start()
+	a, b := w.join("meera", "member", 100, shop), w.join("rahul", "member", 100, weather)
+	for _, n := range []int{31, 28, 24} {
+		a.must(200, "POST", "/api/runs", start(shop, n))
+	}
+	for _, n := range []int{31, 28, 24} {
+		a.wait(n, "running")
+	}
+	if r := b.must(200, "POST", "/api/runs", start(weather, 19)); r["status"] != "queued" {
+		t.Fatal(r)
+	}
+	if d := b.must(200, "GET", "/api/dashboard?days=7", nil); d["busy"] != 3.0 || d["places"] != 3.0 {
+		t.Fatal("rahul is told that places are free:", d["busy"], d["places"])
+	}
+	close(gate)
+	b.wait(19, "review")
+}
+
 func TestCrashedWorkerIsReplaced(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()

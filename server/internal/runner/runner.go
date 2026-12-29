@@ -176,7 +176,9 @@ func (r *Runner) work(server context.Context, id string) {
 	log := slog.With("run", id, "issue", run.IssueID())
 	log.Info("run started", "resumed", run.SessionID != "")
 
-	limited, stopTimer := context.WithTimeout(server, r.MaxTime-time.Since(*run.StartedAt))
+	// A run that continues after a long outage still gets time to collect work that Claude already finished.
+	left := max(r.MaxTime-time.Since(*run.StartedAt), min(r.MaxTime, 10*time.Minute))
+	limited, stopTimer := context.WithTimeout(server, left)
 	defer stopTimer()
 	ctx, cancel := context.WithCancelCause(limited)
 	defer cancel(nil)

@@ -64,6 +64,7 @@ You need a small server with Docker, a domain that points to it, and Claude API 
    - Webhook URL: `https://YOUR-DOMAIN/webhooks/github`, with a long random secret
    - Repository permissions: Contents, Issues and Pull requests, all *Read and write*
    - Events: *Issues* and *Pull request*
+   - Where can this GitHub App be installed: *Any account*, so the people you invite can use it too
    - Create a client secret and a private key
 2. **On the server**, copy the project, then copy `.env.example` to `.env.production` and fill it in. Save the private key as `github-app.pem` in the project folder. The app must be able to read it: `sudo chown 10001 github-app.pem && sudo chmod 400 github-app.pem`
 3. **Build it and create the Claude agent once.** Put the two IDs this prints into `.env.production`:

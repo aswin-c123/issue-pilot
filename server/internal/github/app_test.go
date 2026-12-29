@@ -133,18 +133,26 @@ func TestReadingIssuesAndAccess(t *testing.T) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, body) })
 	}
 	text("POST /app/installations/5/access_tokens", `{"token":"t"}`)
-	text("POST /graphql", `{"data":{"r0":{"issues":{"totalCount":101,"nodes":[{"number":3,"title":"T","state":"OPEN","createdAt":"2026-01-02T03:04:05Z","authorAssociation":"NONE","author":null,"labels":{"nodes":[{"name":"bug"}]}}]}},"r1":null}}`)
+	text("POST /graphql", `{"data":{"r0":{"issues":{"totalCount":101,"nodes":[{"number":3,"title":"T","state":"OPEN","createdAt":"2026-01-02T03:04:05Z","authorAssociation":"NONE","author":null,"labels":{"nodes":[{"name":"bug"}]}},{"number":2,"state":"OPEN","createdAt":"2026-01-02T03:04:05Z","authorAssociation":"NONE","author":{"login":"pilot","__typename":"Bot"},"labels":{"nodes":[]}},{"number":1,"state":"OPEN","createdAt":"2026-01-02T03:04:05Z","authorAssociation":"NONE","author":{"login":"pilot","__typename":"User"},"labels":{"nodes":[]}}]}},"r1":null}}`)
 	text("GET /repos/me/app/issues", `[{"number":4,"state":"open","title":"new","created_at":"2026-01-03T00:00:00Z","author_association":"OWNER"},{"number":5,"pull_request":{},"created_at":"2026-01-03T00:00:00Z"},{"number":1,"title":"old","created_at":"2025-01-01T00:00:00Z"}]`)
 	text("POST /login/oauth/access_token", `{"access_token":"u"}`)
 	text("GET /user/installations", `{"installations":[{"id":5}]}`)
 	text("GET /user/installations/5/repositories", `{"repositories":[{"full_name":"me/app","private":true,"permissions":{"push":true}},{"full_name":"other/readonly","permissions":{"push":false}}]}`)
 	api := httptest.NewServer(mux)
 	defer api.Close()
-	app := &App{ID: "1", Key: key, API: api.URL, Web: api.URL}
+	app := &App{ID: "1", Slug: "pilot", Key: key, API: api.URL, Web: api.URL}
 	ctx, repo := context.Background(), store.Repo{Name: "me/app", InstallationID: 5}
 	issues, more, err := app.Issues(ctx, []store.Repo{repo, {Name: "me/gone", InstallationID: 5}})
-	if err != nil || len(issues) != 1 || issues[0].Trusted || !issues[0].Open || issues[0].Author != "deleted user" || issues[0].Labels[0] != "bug" || !more["me/app"] {
+	if err != nil || len(issues) != 3 || issues[0].Trusted || !issues[0].Open || issues[0].Author != "deleted user" || issues[0].Labels[0] != "bug" || !more["me/app"] {
 		t.Fatal(issues, more, err)
+	}
+	// Issues raised inside IssuePilot are written by our App and count as the team's. A person with the same name does not.
+	if !issues[1].Trusted || issues[1].Author != "IssuePilot" || issues[2].Trusted {
+		t.Fatal(issues[1:])
+	}
+	text("POST /repos/me/app/issues", `{"number":9,"state":"open","created_at":"2026-01-03T00:00:00Z","author_association":"NONE","user":{"login":"pilot[bot]"}}`)
+	if made, err := app.Create(ctx, repo, "t", "b"); err != nil || !made.Trusted {
+		t.Fatal(made, err)
 	}
 	fresh, err := app.OpenSince(ctx, repo, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	if err != nil || len(fresh) != 1 || fresh[0].Number != 4 || !fresh[0].Trusted {

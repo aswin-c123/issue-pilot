@@ -21,6 +21,13 @@ export default function DashboardPage() {
   const [month, setMonth] = useState<Day[]>([]);
   const [error, setError] = useState("");
 
+  // Other people's runs also change the numbers, so ask again every 15 seconds while this page is visible.
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => { if (!document.hidden) setTurn((n) => n + 1); }, 15_000);
+    return () => clearInterval(timer);
+  }, []);
+
   // Ask for new numbers when you choose another period, and each time a run changes its state.
   const states = runs.map((r) => r.id + r.status).join();
   useEffect(() => {
@@ -32,7 +39,7 @@ export default function DashboardPage() {
       (e) => { if (current) setError(errorMessage(e)); },
     );
     return () => { current = false; };
-  }, [period, states]);
+  }, [period, states, turn]);
 
   const open = new Set(issues?.filter((i) => i.open).map((i) => i.id));
   const waiting = latestRuns(runs).filter((r) => needsYou(r) && open.has(r.issueId));
@@ -60,13 +67,13 @@ export default function DashboardPage() {
       {waiting.length > 0 && (
         <section className="need">
           <h2>{count(waiting.length, "issue needs", "issues need")} you</h2>
-          {waiting.slice(0, 4).map((run) => (
+          {waiting.slice(0, 3).map((run) => (
             <div key={run.id} className="runrow">
               <div><strong>{run.title}</strong><p className="note">{shortName(run.repo)} #{run.number}. {statusLabel(run)}</p></div>
               <OpenIssue issueId={run.issueId}>{BUTTON[run.status] ?? "See what happened"}</OpenIssue>
             </div>
           ))}
-          {waiting.length > 4 && <p className="note">And {waiting.length - 4} more in <Link href="/runs">Agent runs</Link>.</p>}
+          {waiting.length > 3 && <p className="note">And {waiting.length - 3} more in <Link href="/runs">Agent runs</Link>.</p>}
         </section>
       )}
 
@@ -83,7 +90,7 @@ export default function DashboardPage() {
           </section>
           <section className="now">
             <h2>Working now</h2>
-            <Slots runs={runs} places={data.places} />
+            <Slots runs={runs} places={data.places} busy={data.busy} />
             <p className="note">{queued ? `${queued} waiting in the queue. ` : "Nothing is waiting. "}<Link href="/runs">See all runs</Link></p>
           </section>
           <section className="card">

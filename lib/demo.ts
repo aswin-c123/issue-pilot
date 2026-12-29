@@ -112,7 +112,7 @@ function dashboard(length: number): Dashboard {
   const stat = (repo: string, a: number, b: number) => ({ repo, opened: a, needed: b, cost: a * 0.36 + b * 0.09 });
   const shop = [part(opened, 0.55), part(needed, 0.5)], weather = [part(opened, 0.3), part(needed, 0.2)];
   return {
-    days, typicalMinutes: 6, monthlyLimit: me.monthlyLimit, places: PLACES,
+    days, typicalMinutes: 6, monthlyLimit: me.monthlyLimit, places: PLACES, busy: runs.filter((r) => r.status === "running").length,
     spent: all.filter((d) => d.date.startsWith(month)).reduce((sum, d) => sum + d.cost, 0),
     repos: [stat(SHOP, shop[0], shop[1]), stat(WEATHER, weather[0], weather[1]), stat(SCHOOL, opened - shop[0] - weather[0], needed - shop[1] - weather[1])],
   };

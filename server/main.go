@@ -185,10 +185,15 @@ func readApp() (*github.App, error) {
 }
 
 // mailer sends waiting alerts by email, one batch at a time, without holding up the workers.
-func mailer(db *store.Store, host, public string) func(context.Context) {
+func mailer(db interface {
+	TakeMail(context.Context) ([]store.Mail, error)
+}, host, public string) func(context.Context) {
 	var busy atomic.Bool
 	from := env("SMTP_FROM", os.Getenv("SMTP_USER"))
-	login := smtp.PlainAuth("", os.Getenv("SMTP_USER"), os.Getenv("SMTP_PASSWORD"), host)
+	var login smtp.Auth
+	if user := os.Getenv("SMTP_USER"); user != "" {
+		login = smtp.PlainAuth("", user, os.Getenv("SMTP_PASSWORD"), host)
+	}
 	return func(ctx context.Context) {
 		if !busy.CompareAndSwap(false, true) {
 			return
