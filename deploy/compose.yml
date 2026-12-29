@@ -1,0 +1,70 @@
+# The production server. Run it from the project folder:
+#   docker compose --env-file .env.production -f deploy/compose.yml up -d --build
+name: issue-pilot-production
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: { DOMAIN: "${DOMAIN:?set DOMAIN}" }
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    depends_on: [app]
+
+  app:
+    build: ..
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s # time to put running work back in the queue
+    env_file: ../.env.production
+    environment:
+      PUBLIC_URL: "https://${DOMAIN}"
+      DATABASE_URL: "postgres://pilot:${POSTGRES_PASSWORD}@postgres:5432/pilot"
+      REDIS_URL: redis://redis:6379
+      TRUST_PROXY: "1" # only Caddy can reach this container
+      GITHUB_APP_PRIVATE_KEY_FILE: /run/secrets/github_app_key
+    secrets: [github_app_key]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: pilot, POSTGRES_DB: pilot, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}" }
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U pilot"], interval: 5s, retries: 10 }
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["redis:/data"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 10 }
+
+  # Saves the database once a day and keeps two weeks. Copy backups/ to another place too.
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment: { PGHOST: postgres, PGUSER: pilot, PGDATABASE: pilot, PGPASSWORD: "${POSTGRES_PASSWORD}" }
+    volumes: ["../backups:/backups"]
+    depends_on: { postgres: { condition: service_healthy } }
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        trap exit TERM
+        while true; do
+          file=/backups/pilot-$$(date +%F-%H%M).dump
+          pg_dump -Fc -f $$file.part && mv $$file.part $$file && echo "saved $$file"
+          find /backups -name 'pilot-*' -mtime +14 -delete
+          sleep 86400 & wait $$!
+        done
+
+volumes:
+  caddy:
+  postgres:
+  redis:
+
+secrets:
+  github_app_key:
+    file: ../github-app.pem

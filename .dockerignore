@@ -1,0 +1,12 @@
+.git
+.next
+.demo
+.vercel
+.env*
+*.pem
+node_modules
+out
+data
+workspaces
+backups
+docs

@@ -1,68 +1,110 @@
 # IssuePilot
 
-A local web app that shows the issues from your GitHub repositories and lets an AI agent fix them. You assign an issue, the agent changes the code and opens a pull request, and you review and merge it.
+IssuePilot shows the issues from your GitHub repositories and lets an AI agent fix them. When an issue is raised, the agent gets the latest code, verifies the issue, fixes it and opens a pull request. A person reviews it and merges, and the issue is closed.
+
+**Live demo with made-up data:** https://issue-pilot-six.vercel.app
+
+## What it does
+- **Invited people only.** An admin sends invite links. People sign in with a username and password.
+- **Automatic runs.** An on/off switch for each repository, and one for everything. They are off until you turn them on.
+- **Many runs at once.** Extra runs wait in a queue.
+- **Dashboard and alerts.** Results, time and spending, and what needs a person. Alerts can also go out by email.
+- **Spending limits.** For each run, each person and everyone together.
 
 ## How it works
-1. **Get latest code:** downloads a separate copy of the repository.
-2. **Verify the issue:** the agent reads the code. If the issue is unclear, it stops and asks for detail.
-3. **Fix the code:** the agent edits files in that copy.
-4. **Run checks:** runs the command you set for the repository, if any. After a failure the agent gets up to 2 more tries.
-5. **Open pull request:** pushes a new `agent/issue-...` branch. If the checks still fail, you decide.
-6. **You merge:** the issue is closed.
+```
+ Browser                          GitHub
+    | HTTPS               webhook  |  ^  read issues, open pull requests
+    v                              v  |
+ +--------------------------------------+
+ | Go server                            |
+ |   API and screens   webhook   workers|
+ +------+--------------------------+----+
+        v                          v
+ Postgres: people, runs, costs   Claude Managed Agents
+ Redis: queue, sign-in limits    a separate sandbox for each run
+```
+1. A run is saved in Postgres, and its ID goes into a Redis list.
+2. A free worker takes it and starts a Claude session with a read-only copy of the repository.
+3. The agent verifies the issue. If it is unclear, it stops and asks for detail.
+4. It changes the code, runs the tests and hands back a patch.
+5. The server checks the patch, pushes a new branch and opens the pull request.
+6. You merge. Only a person can.
 
 ## Safety
-- The agent has no terminal, web access or GitHub token. It can only read, search and edit files.
-- Every file request is checked, and anything outside the repository copy or inside `.git` is refused.
-- Issue text is treated as untrusted.
-- Each run stops at about $2, and only a person can merge.
-- The server listens only on `127.0.0.1` and refuses requests from other websites.
+- The agent never gets permission to write to GitHub. Its access is read-only, for one repository.
+- Patches that change GitHub workflows, or add links or submodules, are refused.
+- Automatic runs start only for issues from the owner, members and collaborators, or when someone adds the `agent` label.
+- The server never runs a repository's code. Tests run in the sandbox.
+- Passwords are stored with argon2id. Each person sees only their own repositories, issues and runs.
+- Merging works only for the exact version you reviewed.
 
-Check commands run project code on your PC, including the agent's changes, so they are off until you set one.
-
-## Run it
-You need Node.js 24, Git, the [GitHub CLI](https://cli.github.com), and either a Claude Pro or Max subscription or an [API key](https://platform.claude.com). It has been developed and tested on Windows.
+## Try it on your PC
+You need Node.js 24, Go 1.27, Git and Docker. This uses sample issues and a pretend agent, so nothing is sent to GitHub or Claude and it costs nothing.
 
 ```
-gh auth login
+docker compose up -d
 npm install
+npm run build
+cd server
+go run . admin
+go run .
 ```
 
-Create a file named `.env.local` with **one** of these lines:
+`go run . admin` prints a link. Start the server with the last command, then open the link to create your account.
 
+To work on the screens only, run `npm run dev`. It uses made-up data and needs no server.
+
+## Put it online
+You need a small server with Docker, a domain that points to it, and Claude API credit.
+
+1. **Create a GitHub App** (GitHub settings, Developer settings, GitHub Apps):
+   - Callback URL: `https://YOUR-DOMAIN/github/callback`
+   - Tick *Request user authorization (OAuth) during installation*
+   - Webhook URL: `https://YOUR-DOMAIN/webhooks/github`, with a long random secret
+   - Repository permissions: Contents, Issues and Pull requests, all *Read and write*
+   - Events: *Issues* and *Pull request*
+   - Create a client secret and a private key
+2. **On the server**, copy the project, then copy `.env.example` to `.env.production` and fill it in. Save the private key as `github-app.pem` in the project folder. The app must be able to read it: `sudo chown 10001 github-app.pem && sudo chmod 400 github-app.pem`
+3. **Build it and create the Claude agent once.** Put the two IDs this prints into `.env.production`:
+   ```
+   docker build -t issue-pilot .
+   docker run --rm --env-file .env.production issue-pilot setup-agent
+   ```
+4. **Start it, then create your admin account:**
+   ```
+   docker compose --env-file .env.production -f deploy/compose.yml up -d --build
+   docker compose --env-file .env.production -f deploy/compose.yml exec app server admin
+   ```
+
+Caddy gets the HTTPS certificate by itself. The database is saved to `backups/` every day and kept for two weeks. Copy that folder to another place too.
+
+To restore a backup, stop the app and run:
 ```
-CLAUDE_CODE_OAUTH_TOKEN=your-token-here
-ANTHROPIC_API_KEY=your-key-here
+docker compose --env-file .env.production -f deploy/compose.yml exec backup pg_restore --clean --if-exists -d pilot /backups/FILE.dump
 ```
-
-For the subscription token, run this and sign in (Windows):
-
-```
-.\node_modules\@anthropic-ai\claude-agent-sdk-win32-x64\claude.exe setup-token
-```
-
-A subscription token is for your own use only. Don't run this app for other people with it; they need their own API key.
-
-Then start the app and open http://127.0.0.1:3000.
-
-```
-npm run dev
-```
-
-## Demo
-**Live demo:** https://issue-pilot-six.vercel.app
-
-`npm run build:demo` builds a version with made-up data and no server, safe to host publicly. The real app must stay on your PC: it has no sign-in of its own.
 
 ## Test
 ```
-npm test
+docker compose up -d
+cd server
+go test ./...
 ```
-The tests are free. The real Agent SDK runs against a pretend Claude server.
+The tests use real Postgres and Redis, and pretend GitHub and Claude servers. They are free.
 
-## Built with
-Next.js, React, TypeScript, the Claude Agent SDK, and the GitHub REST and GraphQL APIs.
+## Where things are
+| Folder | What is in it |
+|---|---|
+| `app`, `components`, `lib` | The screens (Next.js, React, TypeScript). `lib/api.ts` is the only file that calls the server |
+| `server/internal/web` | API, sign-in and GitHub webhook |
+| `server/internal/runner` | The workers |
+| `server/internal/queue` | The Redis queue |
+| `server/internal/store` | Everything saved in Postgres |
+| `server/internal/github`, `agent` | Talking to GitHub and to Claude |
+| `deploy` | The production setup |
 
 ## Limits
-- One user, one PC, one run at a time.
+- A repository belongs to one person in IssuePilot.
 - The agent cannot see images in issues.
 - Only the 100 newest issues of each repository are shown.
+- Claude Managed Agents is in beta.
