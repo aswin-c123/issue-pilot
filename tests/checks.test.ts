@@ -12,7 +12,8 @@ const { signal } = new AbortController();
 
 test("reports pass, fail and output, and hides our secrets", async () => {
   process.env.ANTHROPIC_API_KEY = "top-secret";
-  assert.deepEqual(await runCommand("node -e \"console.log(process.env.ANTHROPIC_API_KEY)\"", folder(), signal), { passed: true, output: "undefined" });
+  process.env.CLAUDE_CODE_OAUTH_TOKEN = "top-secret-token";
+  assert.deepEqual(await runCommand("node -e \"console.log(process.env.ANTHROPIC_API_KEY, process.env.CLAUDE_CODE_OAUTH_TOKEN)\"", folder(), signal), { passed: true, output: "undefined undefined" });
   const failed = await runCommand("echo first && node -e \"console.error('bad');process.exit(2)\"", folder(), signal);
   assert.equal(failed.passed, false);
   assert.match(failed.output, /first[\s\S]*bad/);

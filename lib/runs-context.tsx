@@ -5,7 +5,7 @@ import type { Issue, Run } from "./types";
 
 type Value = {
   runs: Run[]; // newest first
-  hasKey: boolean | null; // null until we know
+  hasLogin: boolean | null; // null until we know
   start: (issue: Issue, detail: string) => Promise<void>;
   change: (id: string, action: api.RunAction) => Promise<void>;
 };
@@ -15,13 +15,13 @@ const RunsContext = createContext<Value | null>(null);
 /** Runs are kept apart from issues, because issues are replaced every time GitHub is asked again. */
 export function RunsProvider({ children }: { children: React.ReactNode }) {
   const [runs, setRuns] = useState<Run[]>([]);
-  const [hasKey, setHasKey] = useState<boolean | null>(null);
+  const [hasLogin, setHasLogin] = useState<boolean | null>(null);
 
   const refresh = useCallback(async () => {
     try {
       const data = await api.fetchRuns();
       setRuns(data.runs);
-      setHasKey(data.hasKey);
+      setHasLogin(data.hasLogin);
     } catch {
       // Keep what is on screen. The next check tries again.
     }
@@ -37,7 +37,7 @@ export function RunsProvider({ children }: { children: React.ReactNode }) {
 
   const value: Value = {
     runs,
-    hasKey,
+    hasLogin,
     start: async (issue, detail) => { await api.startRun(issue, detail); await refresh(); },
     change: async (id, action) => {
       try {

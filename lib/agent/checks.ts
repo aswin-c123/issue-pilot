@@ -37,7 +37,7 @@ export async function runChecks(repo: string, folder: string, signal: AbortSigna
 export function runCommand(command: string, folder: string, signal: AbortSignal, timeLimit = TIME_LIMIT): Promise<CheckResult> {
   signal.throwIfAborted();
   // The project's code has no use for our secrets.
-  const { ANTHROPIC_API_KEY: _a, GH_TOKEN: _b, GITHUB_TOKEN: _c, NODE_ENV: _d, ...env } = process.env;
+  const { ANTHROPIC_API_KEY: _a, CLAUDE_CODE_OAUTH_TOKEN: _e, GH_TOKEN: _b, GITHUB_TOKEN: _c, NODE_ENV: _d, ...env } = process.env;
 
   return new Promise((resolve, reject) => {
     const child = spawn(command, { cwd: folder, shell: true, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"], env: { ...env, CI: "true" } as unknown as NodeJS.ProcessEnv });

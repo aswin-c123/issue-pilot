@@ -7,7 +7,7 @@ import { useRuns } from "@/lib/runs-context";
 import type { Issue, Run } from "@/lib/types";
 
 export function AgentPanel({ issue }: { issue: Issue }) {
-  const { runs, hasKey, start, change } = useRuns();
+  const { runs, hasLogin, start, change } = useRuns();
   const { refresh } = useIssues();
   const [detail, setDetail] = useState("");
   const [busy, setBusy] = useState(false);
@@ -55,11 +55,11 @@ export function AgentPanel({ issue }: { issue: Issue }) {
           <textarea rows={3} maxLength={5000} value={detail} onChange={(e) => setDetail(e.target.value)} placeholder="Anything the issue does not say. The agent cannot see images." />
         </label>
       )}
-      {canAssign && hasKey === false && <p>To use the agent, add your Anthropic API key to the file <code>.env.local</code> in the <code>issue-pilot</code> folder.</p>}
+      {canAssign && hasLogin === false && <p>To use the agent, add your Claude token or API key to <code>.env.local</code>. The README shows how.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="row">
         {canAssign && (
-          <button className="btn go" disabled={busy || !hasKey} onClick={() => void attempt(() => start(issue, detail))}>
+          <button className="btn go" disabled={busy || !hasLogin} onClick={() => void attempt(() => start(issue, detail))}>
             {run ? "Try again" : "Assign to agent"}
           </button>
         )}

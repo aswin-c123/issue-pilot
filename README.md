@@ -20,24 +20,36 @@ A local web app that shows the issues from your GitHub repositories and lets an 
 Check commands run project code on your PC, including the agent's changes, so they are off until you set one.
 
 ## Run it
-You need Node.js 24, Git, the [GitHub CLI](https://cli.github.com) and an [Anthropic API key](https://platform.claude.com). It has been developed and tested on Windows.
+You need Node.js 24, Git, the [GitHub CLI](https://cli.github.com), and either a Claude Pro or Max subscription or an [API key](https://platform.claude.com). It has been developed and tested on Windows.
 
 ```
 gh auth login
 npm install
 ```
 
-Create a file named `.env.local`:
+Create a file named `.env.local` with **one** of these lines:
 
 ```
+CLAUDE_CODE_OAUTH_TOKEN=your-token-here
 ANTHROPIC_API_KEY=your-key-here
 ```
+
+For the subscription token, run this and sign in (Windows):
+
+```
+.\node_modules\@anthropic-ai\claude-agent-sdk-win32-x64\claude.exe setup-token
+```
+
+A subscription token is for your own use only. Don't run this app for other people with it; they need their own API key.
 
 Then start the app and open http://127.0.0.1:3000.
 
 ```
 npm run dev
 ```
+
+## Demo
+`npm run build:demo` builds a version with made-up data and no server, safe to host publicly. The real app must stay on your PC: it has no sign-in of its own.
 
 ## Test
 ```

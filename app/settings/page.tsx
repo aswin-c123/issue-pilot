@@ -7,7 +7,7 @@ import { useRuns } from "@/lib/runs-context";
 
 export default function SettingsPage() {
   const { repos } = useIssues();
-  const { hasKey } = useRuns();
+  const { hasLogin } = useRuns();
   const [checks, setChecks] = useState<Record<string, string> | null>(null);
   const [repo, setRepo] = useState("");
   const [command, setCommand] = useState("");
@@ -34,7 +34,7 @@ export default function SettingsPage() {
       <p>IssuePilot uses the GitHub login on this PC. To change accounts, run <code>gh auth login</code> in a terminal.</p>
 
       <h3>Agent</h3>
-      <p>{hasKey ? "Your Anthropic API key is set." : <>Add your Anthropic API key to the file <code>.env.local</code> in the <code>issue-pilot</code> folder.</>} Each run stops at about $2. The issue and the code it reads are sent to Anthropic.</p>
+      <p>{hasLogin ? "Claude is connected." : <>Add your Claude subscription token or API key to <code>.env.local</code>. The README shows how.</>} Each run stops at about $2 of estimated use. The issue and the code it reads are sent to Anthropic.</p>
 
       <h3>Check command</h3>
       <p>Runs in the agent&apos;s copy after each fix. If it fails, the agent gets up to 2 more tries, and no pull request is opened without you.</p>

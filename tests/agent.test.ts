@@ -14,6 +14,7 @@ type Request = { model: string; tools?: { name: string }[]; messages: { role: st
 let script: Call[] = [];
 let requests: Request[] = [];
 let keys: (string | undefined)[] = [];
+let bearers: (string | undefined)[] = [];
 let outputTokens = 10;
 let hang = false;
 
@@ -24,6 +25,7 @@ const server = createServer(async (req, res) => {
   const body = JSON.parse(text) as Request;
   requests.push(body);
   keys.push(req.headers["x-api-key"] as string);
+  bearers.push(req.headers.authorization);
   if (hang) return;
   const call = script[body.messages.filter((m) => m.role === "assistant").length] ?? script.at(-1)!;
   res.writeHead(200, { "content-type": "text/event-stream" });
@@ -40,6 +42,7 @@ const server = createServer(async (req, res) => {
 const base = mkdtempSync(path.join(tmpdir(), "agent-"));
 process.env.LOCALAPPDATA = path.join(base, "data"); // keep test files away from the real ones
 process.env.ANTHROPIC_API_KEY = "test-key";
+delete process.env.CLAUDE_CODE_OAUTH_TOKEN; // never use a real login in a test
 process.env.GH_TOKEN = "github-secret";
 let agent: typeof import("../lib/agent/agent.ts");
 const task = { title: "Wrong total", body: "The total is wrong.", detail: "" };
@@ -52,7 +55,7 @@ before(async () => {
   agent = await import("../lib/agent/agent.ts");
 });
 after(() => { server.closeAllConnections(); server.close(); });
-beforeEach(() => { requests = []; keys = []; outputTokens = 10; hang = false; });
+beforeEach(() => { requests = []; keys = []; bearers = []; outputTokens = 10; hang = false; });
 
 function limits(name: string, budget = 1) {
   const folder = path.join(base, name);
@@ -116,4 +119,17 @@ test("Stop ends a run that is waiting for Claude", async () => {
   const started = Date.now();
   await assert.rejects(agent.verify(task, value));
   assert.ok(Date.now() - started < 12_000);
+});
+
+test("a subscription token is used instead of the API key", async () => {
+  const { value } = await repo("six");
+  process.env.CLAUDE_CODE_OAUTH_TOKEN = "fake-subscription-token";
+  try {
+    script = [CLEAR];
+    await agent.verify(task, value);
+  } finally {
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  }
+  assert.deepEqual([...new Set(bearers)], ["Bearer fake-subscription-token"]);
+  assert.deepEqual([...new Set(keys)], [undefined]);
 });

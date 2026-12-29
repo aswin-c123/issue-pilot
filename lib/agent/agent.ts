@@ -3,6 +3,7 @@ import { query, type HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { UserError } from "../errors.ts";
 import { refuse } from "./guard.ts";
+import { claudeLogin } from "./login.ts";
 import { DATA_DIR } from "./workspace.ts";
 
 // The worker. Runs Claude in a loop: think, use a tool, look at the result, repeat.
@@ -121,11 +122,12 @@ async function ask<T extends z.ZodType>(prompt: string, schema: T, tools: string
   }
 }
 
-/** Only what the agent's program needs. No GitHub token, and not your personal Claude login. */
+/** Only what the agent's program needs. No GitHub token, and only the one Claude login you set. */
 function agentEnv() {
-  const keep = ["PATH", "Path", "PATHEXT", "SystemRoot", "windir", "ComSpec", "TEMP", "TMP", "USERPROFILE", "HOME", "LOCALAPPDATA", "APPDATA", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"];
+  const keep = ["PATH", "Path", "PATHEXT", "SystemRoot", "windir", "ComSpec", "TEMP", "TMP", "USERPROFILE", "HOME", "LOCALAPPDATA", "APPDATA", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "ANTHROPIC_BASE_URL"];
   return {
     ...Object.fromEntries(keep.map((name) => [name, process.env[name]])),
+    ...claudeLogin(),
     CLAUDE_CONFIG_DIR: path.join(DATA_DIR, "claude"),
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
   };

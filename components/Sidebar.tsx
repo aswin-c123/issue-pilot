@@ -23,6 +23,7 @@ export function Sidebar() {
           {href === "/runs" && waiting > 0 && <span className="badge" aria-label={`${waiting} waiting for you`}>{waiting}</span>}
         </Link>
       ))}
+      {process.env.NEXT_PUBLIC_DEMO === "1" && <small>Demo with made-up data. Nothing is connected to GitHub.</small>}
     </nav>
   );
 }

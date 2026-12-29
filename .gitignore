@@ -5,6 +5,8 @@ next-env.d.ts
 .env*
 data/
 workspaces/
+.demo/
+.vercel/
 
 # Personal interview notes
 docs/study-notes.md

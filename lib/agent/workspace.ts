@@ -20,7 +20,7 @@ const LOGIN = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git
 const folderFor = (repo: string, number: number) => path.join(DATA_DIR, "repos", ...repo.split("/"), `issue-${number}`);
 
 async function git(args: string[], cwd: string, signal?: AbortSignal) {
-  const { ANTHROPIC_API_KEY: _hidden, ...env } = process.env; // git has no use for this secret
+  const { ANTHROPIC_API_KEY: _a, CLAUDE_CODE_OAUTH_TOKEN: _b, ...env } = process.env; // git has no use for these secrets
   const { stdout } = await run("git", args, {
     cwd, signal, windowsHide: true, maxBuffer: 50_000_000,
     env: { ...env, GIT_TERMINAL_PROMPT: "0", GIT_LFS_SKIP_SMUDGE: "1" },
