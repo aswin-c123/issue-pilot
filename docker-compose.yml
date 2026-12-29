@@ -1,0 +1,21 @@
+# The two databases for development. Only this PC can reach them.
+name: issue-pilot
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: pilot
+      POSTGRES_PASSWORD: pilot-dev-only
+      POSTGRES_DB: pilot
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U pilot"], interval: 2s, retries: 30 }
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"] # keeps the queue on disk, so a restart does not lose it
+    ports: ["127.0.0.1:6380:6379"]
+    volumes: ["redis:/data"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 2s, retries: 30 }
+volumes:
+  postgres:
+  redis:
