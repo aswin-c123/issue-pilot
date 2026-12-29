@@ -49,6 +49,8 @@ npm run dev
 ```
 
 ## Demo
+**Live demo:** https://issue-pilot-six.vercel.app
+
 `npm run build:demo` builds a version with made-up data and no server, safe to host publicly. The real app must stay on your PC: it has no sign-in of its own.
 
 ## Test
