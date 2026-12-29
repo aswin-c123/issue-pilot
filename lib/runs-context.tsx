@@ -1,11 +1,12 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import * as api from "./api";
+import { isActive } from "./run-steps";
 import type { Issue, Run } from "./types";
 
 type Value = {
   runs: Run[]; // newest first
-  hasLogin: boolean | null; // null until we know
+  loaded: boolean;
   start: (issue: Issue, detail: string) => Promise<void>;
   change: (id: string, action: api.RunAction) => Promise<void>;
 };
@@ -15,29 +16,28 @@ const RunsContext = createContext<Value | null>(null);
 /** Runs are kept apart from issues, because issues are replaced every time GitHub is asked again. */
 export function RunsProvider({ children }: { children: React.ReactNode }) {
   const [runs, setRuns] = useState<Run[]>([]);
-  const [hasLogin, setHasLogin] = useState<boolean | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      const data = await api.fetchRuns();
-      setRuns(data.runs);
-      setHasLogin(data.hasLogin);
+      setRuns((await api.fetchRuns()).runs);
+      setLoaded(true);
     } catch {
       // Keep what is on screen. The next check tries again.
     }
   }, []);
 
-  // Ask often while the agent works, and rarely when it does not.
-  const working = runs.some((r) => r.status === "running");
+  // Ask often while the agent works, and less often when it does not. Automatic runs can start at any time.
+  const working = runs.some(isActive);
   useEffect(() => {
     void refresh();
-    const timer = setInterval(() => void refresh(), working ? 1500 : 15_000);
+    const timer = setInterval(() => { if (!document.hidden) void refresh(); }, working ? 2000 : 10_000);
     return () => clearInterval(timer);
   }, [refresh, working]);
 
   const value: Value = {
     runs,
-    hasLogin,
+    loaded,
     start: async (issue, detail) => { await api.startRun(issue, detail); await refresh(); },
     change: async (id, action) => {
       try {

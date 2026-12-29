@@ -1,39 +1,62 @@
-import * as demo from "./demo";
-import type { Issue, NewIssue, Repo, Run } from "./types";
+import type { Alert, Dashboard, EmailChoices, Invite, Issue, Me, NewIssue, Person, Repo, RepoRules, Run, Settings } from "./types";
 
-// How the browser talks to our own server. It never talks to GitHub or Claude directly.
+// How the browser talks to our Go server. It never talks to GitHub or Claude directly.
 
-async function call<T>(url: string, method: "GET" | "POST" | "PATCH" = "GET", body?: unknown): Promise<T> {
+export const DEMO = process.env.NEXT_PUBLIC_DEMO === "1";
+type Method = "GET" | "POST" | "PATCH" | "DELETE";
+
+async function call<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  // The public demo answers from the browser and never calls a server.
+  if (process.env.NEXT_PUBLIC_DEMO === "1") return (await import("./demo")).answer(method, path, body) as T;
+
   let res: Response;
   try {
-    res = await fetch(url, {
+    res = await fetch(path, {
       method,
       cache: "no-store",
       headers: body ? { "content-type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new Error("IssuePilot is not running. In a terminal, run: npm run dev");
+    throw new Error("IssuePilot could not be reached. Check your connection, then try again.");
   }
   const data = await res.json().catch(() => null);
+  if (res.status === 401 && path !== "/api/login") location.replace("/login"); // the session ended
   if (!res.ok || !data) throw new Error(data?.error ?? "Something went wrong. Try again.");
   return data;
 }
 
-// The public demo answers from the browser and never calls a server.
-const DEMO = process.env.NEXT_PUBLIC_DEMO === "1";
+export const login = (username: string, password: string) => call("POST", "/api/login", { username, password });
+export const logout = (everywhere: boolean) => call("POST", everywhere ? "/api/logout-everywhere" : "/api/logout");
+export const changePassword = (old: string, fresh: string) => call("POST", "/api/password", { old, new: fresh });
+export const checkInvite = (token: string) => call<{ name: string; reset: boolean }>("POST", "/api/invite/check", { token });
+export const acceptInvite = (token: string, username: string, password: string) => call("POST", "/api/invite/use", { token, username, password });
+export const fetchMe = () => call<Me>("GET", "/api/me");
+export const saveMe = (choices: EmailChoices) => call<Me>("PATCH", "/api/me", choices);
 
-export const fetchIssues = DEMO ? demo.fetchIssues : () => call<{ repos: Repo[]; issues: Issue[] }>("/api/issues");
-export const createIssue = DEMO ? demo.createIssue : (issue: NewIssue) => call<Issue>("/api/issues", "POST", issue);
-export const setIssueOpen = DEMO ? demo.setIssueOpen : ({ repo, number }: Issue, open: boolean) => call<Issue>("/api/issues", "PATCH", { repo, number, open });
+export const fetchIssues = () => call<{ repos: Repo[]; issues: Issue[] }>("GET", "/api/issues");
+export const createIssue = (issue: NewIssue) => call<Issue>("POST", "/api/issues", issue);
+export const setIssueOpen = ({ repo, number }: Issue, open: boolean) => call<Issue>("PATCH", "/api/issues", { repo, number, open });
 
-export const fetchRuns = DEMO ? demo.fetchRuns : () => call<{ runs: Run[]; hasLogin: boolean }>("/api/runs");
-export const startRun = DEMO ? demo.startRun : ({ repo, number }: Issue, detail: string) => call<Run>("/api/runs", "POST", { repo, number, detail });
 export type RunAction = "stop" | "discard" | "submit" | "merge" | "sync";
-export const changeRun = DEMO ? demo.changeRun : (id: string, action: RunAction) => call("/api/runs", "PATCH", { id, action });
+export const fetchRuns = () => call<{ runs: Run[] }>("GET", "/api/runs");
+export const startRun = ({ repo, number }: Issue, detail: string) => call<Run>("POST", "/api/runs", { repo, number, detail });
+export const changeRun = (id: string, action: RunAction) => call("PATCH", "/api/runs", { id, action });
 
-type Settings = { checks: Record<string, string> };
-export const fetchSettings = DEMO ? demo.fetchSettings : () => call<Settings>("/api/settings");
-export const saveCheckCommand = DEMO ? demo.saveCheckCommand : (repo: string, command: string) => call<Settings>("/api/settings", "PATCH", { repo, command });
+export const fetchRepos = () => call<{ repos: RepoRules[]; autoAllowed: boolean }>("GET", "/api/repos");
+export const saveRepo = (repo: RepoRules) => call<RepoRules>("PATCH", "/api/repos", repo);
+
+export const fetchDashboard = (days: number, zone: string) => call<Dashboard>("GET", `/api/dashboard?days=${days}&zone=${encodeURIComponent(zone)}`);
+export const fetchAlerts = () => call<{ alerts: Alert[] }>("GET", "/api/alerts");
+/** Marks the alerts of one issue as read, or all alerts when no issue is given. */
+export const readAlerts = (issueId = "") => call("POST", "/api/alerts/read", { issueId });
+
+export const fetchPeople = () => call<{ people: Person[]; invites: Invite[] }>("GET", "/api/people");
+export const savePerson = (person: Person) => call("PATCH", "/api/people", person);
+export const resetPerson = (username: string) => call<{ link: string }>("POST", "/api/people/reset", { username });
+export const invite = (name: string, monthlyLimit: number) => call<{ link: string }>("POST", "/api/invites", { name, monthlyLimit });
+export const deleteInvite = (id: number) => call("DELETE", "/api/invites", { id });
+export const fetchSettings = () => call<Settings>("GET", "/api/settings");
+export const saveSettings = (settings: Settings) => call<Settings>("PATCH", "/api/settings", settings);
 
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Try again.");

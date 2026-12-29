@@ -30,6 +30,7 @@ export function IssueDetail({ issue }: { issue: Issue }) {
       <p className="meta">
         {shortName(issue.repo)} #{issue.number}, opened by {issue.author} on {formatDate(issue.createdAt)}{" "}
         <span className="tag">{issue.open ? "Open" : "Closed"}</span>
+        {!issue.trusted && <span className="tag">Not in your team</span>}
         {issue.labels.map((label) => <span key={label} className="tag">{label}</span>)}
       </p>
       <p className="body">{issue.body || "No description."}</p>

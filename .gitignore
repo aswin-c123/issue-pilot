@@ -3,9 +3,15 @@ node_modules/
 next-env.d.ts
 *.tsbuildinfo
 .env*
+!.env.example
+*.pem
 data/
 workspaces/
 .demo/
+out/
+server/server
+server/*.exe
+backups/
 .vercel/
 
 # Personal interview notes

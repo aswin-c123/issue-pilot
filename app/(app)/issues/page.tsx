@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { IssueDetail } from "@/components/IssueDetail";
 import { IssueList } from "@/components/IssueList";
@@ -49,7 +50,9 @@ export default function IssuesPage() {
       </section>
 
       <section className="detail">
-        {selected ? <IssueDetail key={selected.id} issue={selected} /> : <p className="meta">Choose an issue to see it here.</p>}
+        {selected ? <IssueDetail key={selected.id} issue={selected} />
+          : issues && repos.length === 0 ? <><p className="meta">Connect a repository to see its issues here.</p><Link className="btn" href="/repos">Go to repositories</Link></>
+          : <p className="meta">Choose an issue to see it here.</p>}
       </section>
 
       <NewIssueDialog

@@ -1,6 +1,6 @@
 "use client";
 import { formatDate, shortName } from "@/lib/format";
-import { STATUS_LABEL } from "@/lib/run-steps";
+import { statusLabel } from "@/lib/run-steps";
 import { useRuns } from "@/lib/runs-context";
 import type { Issue } from "@/lib/types";
 
@@ -18,7 +18,7 @@ export function IssueList({ issues, selectedId, onSelect }: Props) {
           <button key={issue.id} className="item" aria-current={issue.id === selectedId} onClick={() => onSelect(issue.id)}>
             <strong>{issue.title}</strong>
             <span>{shortName(issue.repo)} #{issue.number}, {formatDate(issue.createdAt)}</span>
-            {run && <em className={`status ${run.status}`}>{STATUS_LABEL[run.status]}</em>}
+            {run && <em className={`status ${run.status}`}>{statusLabel(run)}</em>}
           </button>
         );
       })}
