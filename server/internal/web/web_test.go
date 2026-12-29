@@ -375,6 +375,7 @@ func TestQueueRunsThreeAtATime(t *testing.T) {
 	gate := make(chan struct{})
 	w.agent.work = func(ctx context.Context, _ agent.Job, _ agent.Progress) (agent.Result, error) {
 		n := now.Add(1)
+		defer now.Add(-1) // also when the run is stopped
 		for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
 		}
 		select {
@@ -382,7 +383,6 @@ func TestQueueRunsThreeAtATime(t *testing.T) {
 		case <-ctx.Done():
 			return agent.Result{}, ctx.Err()
 		}
-		now.Add(-1)
 		return good, nil
 	}
 	w.start()
