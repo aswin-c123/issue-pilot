@@ -2,7 +2,7 @@
 
 IssuePilot shows the issues from your GitHub repositories and lets an AI agent fix them. When an issue is raised, the agent gets the latest code, verifies the issue, fixes it and opens a pull request. A person reviews it and merges, and the issue is closed.
 
-**Live demo with made-up data:** https://issue-pilot-six.vercel.app
+**Live app:** https://issue-pilot-six.vercel.app (sign-in is by invitation)
 
 ## What it does
 - **Invited people only.** An admin sends invite links. People sign in with a username and password.
