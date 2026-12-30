@@ -2,7 +2,13 @@
 
 IssuePilot shows the issues from your GitHub repositories and lets an AI agent fix them. When an issue is raised, the agent gets the latest code, verifies the issue, fixes it and opens a pull request. A person reviews it and merges, and the issue is closed.
 
-**Live app:** https://issue-pilot-six.vercel.app (sign-in is by invitation)
+**[Try the live demo](https://issue-pilot-c123-demo.vercel.app)**: no sign-in needed. It uses made-up data, so you can click everything.
+
+The real app runs at [issue-pilot-six.vercel.app](https://issue-pilot-six.vercel.app), with sign-in by invitation.
+
+![Dashboard with results, runs in progress and issues that need a person](docs/images/dashboard.png)
+
+**Built with:** Go, PostgreSQL, Redis, Next.js, React, TypeScript, Claude Managed Agents, the GitHub API, Docker and Vercel.
 
 ## What it does
 - **Invited people only.** An admin sends invite links. People sign in with a username and password.
@@ -11,25 +17,32 @@ IssuePilot shows the issues from your GitHub repositories and lets an AI agent f
 - **Dashboard and alerts.** Results, time and spending, and what needs a person. Alerts can also go out by email.
 - **Spending limits.** For each run, each person and everyone together.
 
-## How it works
-```
- Browser                          GitHub
-    | HTTPS               webhook  |  ^  read issues, open pull requests
-    v                              v  |
- +--------------------------------------+
- | Go server                            |
- |   API and screens   webhook   workers|
- +------+--------------------------+----+
-        v                          v
- Postgres: people, runs, costs   Claude Managed Agents
- Redis: queue, sign-in limits    a separate sandbox for each run
-```
+## Screenshots
+| Check the fix, then merge | Many runs at once |
+|---|---|
+| ![An issue with the agent's change and the merge button](docs/images/review.png) | ![Runs working, waiting and finished](docs/images/runs.png) |
+
+| Automatic runs for each repository |
+|---|
+| ![Repository settings with a switch for automatic runs](docs/images/repositories.png) |
+
+All data in the pictures is made up.
+
+## Architecture
+![The browser calls one Go server, which uses PostgreSQL, Redis, GitHub and Claude](docs/images/architecture.png)
+
+## How a run works
 1. A run is saved in Postgres, and its ID goes into a Redis list.
 2. A free worker takes it and starts a Claude session with a read-only copy of the repository.
 3. The agent verifies the issue. If it is unclear, it stops and asks for detail.
 4. It changes the code, runs the tests and hands back a patch.
 5. The server checks the patch, pushes a new branch and opens the pull request.
 6. You merge. Only a person can.
+
+## Status
+- The server, database, queue, sign-in and GitHub connection are online.
+- The agent of this version is tested with pretend GitHub and Claude servers. It still needs its first real run online.
+- The first version, which runs on one PC, has fixed real issues and opened pull requests. Its code is in the tag [`v1-local`](https://github.com/aswin-c123/issue-pilot/tree/v1-local).
 
 ## Safety
 - The agent never gets permission to write to GitHub. Its access is read-only, for one repository.
