@@ -30,6 +30,10 @@ type Server struct {
 	Proxy     bool   // true when a trusted proxy in front of us sets X-Forwarded-For
 	MailReady bool
 	Pretend   bool // the pretend agent is used
+
+	// Only for hosts where a program may work only while it answers a request.
+	WorkSecret string
+	Slice      func()
 }
 
 const sessionTime = 14 * 24 * time.Hour
@@ -87,6 +91,7 @@ func (s *Server) Handler() http.Handler {
 
 	outer := http.NewServeMux()
 	outer.HandleFunc("POST /webhooks/github", s.webhook) // checked by signature instead
+	outer.HandleFunc("/internal/work", s.work)           // checked by a secret instead
 	outer.Handle("/", s.onlyOurHost(fromBrowser))
 	return s.headers(outer)
 }

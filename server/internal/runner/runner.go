@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aswin-c123/issue-pilot/server/internal/agent"
@@ -30,6 +31,9 @@ type Runner struct {
 	Check   time.Duration // how often we look for forgotten runs
 	MaxTime time.Duration
 	Mail    func(ctx context.Context) // sends waiting emails; may be nil
+	Wake    func(ctx context.Context) // asks for a new slice; nil on a server that is always on
+
+	mails sync.WaitGroup
 }
 
 var (
@@ -59,6 +63,66 @@ func (r *Runner) Start(ctx context.Context) {
 	wg.Wait()
 }
 
+// Slice works for a short time and then stops. It is for hosts like Vercel, where a program may only work
+// while it answers a request. Unfinished runs are released, and the next slice continues their Claude sessions.
+func (r *Runner) Slice(server context.Context, length time.Duration) {
+	me := rand.Text()
+	// The lock lasts longer than a slice can, so a slice that was killed does not block the next one for long.
+	if mine, err := r.Queue.Lock(server, me, length+time.Minute); err != nil || !mine {
+		if err != nil {
+			slog.Error("could not start a slice", "error", err)
+		}
+		return
+	}
+	ctx, done := context.WithTimeout(server, length)
+	defer done()
+	if r.Queue.Due(ctx, "catch-up", 5*time.Minute) {
+		look, stop := context.WithTimeout(ctx, 30*time.Second)
+		r.catchUp(look)
+		stop()
+	}
+	r.recover(ctx)
+
+	var workers sync.WaitGroup
+	var active atomic.Int32
+	for range r.Places {
+		workers.Go(func() {
+			for ctx.Err() == nil {
+				id, err := r.Queue.Take(ctx)
+				if err != nil {
+					pause(ctx, 2*time.Second)
+				} else if id != "" {
+					active.Add(1)
+					r.work(ctx, id)
+					active.Add(-1)
+				} else if active.Load() == 0 {
+					return // nothing waiting and nothing running
+				}
+			}
+		})
+	}
+	checks, stopChecks := context.WithCancel(ctx)
+	var checking sync.WaitGroup
+	checking.Go(func() { pause(checks, r.Check); r.every(checks, r.Check, r.recover) })
+	workers.Wait()
+	stopChecks()
+	checking.Wait()
+
+	after, end := context.WithTimeout(context.WithoutCancel(server), 15*time.Second)
+	defer end()
+	r.mails.Wait()
+	if r.Mail != nil {
+		r.Mail(after)
+	}
+	if err := r.Queue.Unlock(after, me); err != nil {
+		slog.Error("could not end a slice", "error", err)
+	}
+	// Look after unlocking: a run that was added a moment ago saw our lock and did not ask for a slice itself.
+	if left, err := r.Store.Unfinished(after, r.Stale); err == nil && len(left) > 0 && r.Wake != nil {
+		r.Wake(after)
+	}
+}
+
 func pause(ctx context.Context, d time.Duration) {
 	select {
 	case <-ctx.Done():
@@ -83,7 +147,7 @@ func (r *Runner) recover(ctx context.Context) {
 		slog.Error("could not check for forgotten runs", "error", err)
 	}
 	if r.Mail != nil {
-		r.Mail(ctx)
+		r.mails.Go(func() { r.Mail(ctx) }) // a slow mail server must not hold up this check
 	}
 }
 
@@ -121,6 +185,9 @@ func (r *Runner) Add(ctx context.Context, n store.NewRun) (store.Run, error) {
 	}
 	if err := r.Queue.Add(ctx, run.ID); err != nil {
 		slog.Error("Redis did not accept a run; the regular check will add it", "run", run.ID, "error", err)
+	}
+	if r.Wake != nil {
+		r.Wake(ctx)
 	}
 	return run, nil
 }
@@ -285,12 +352,15 @@ func (r *Runner) steps(ctx context.Context, run *store.Run, save func() error) e
 		if err := save(); err != nil {
 			return err
 		}
+		if run.SessionID != "" {
+			run.Log = nil // the agent reports a continued session from its beginning again
+		}
 		job := agent.Job{Session: run.SessionID, Repo: run.Repo, Number: run.Number, Title: issue.Title, Body: issue.Body, Detail: run.Detail, CheckCommand: repo.CheckCommand, Budget: set.RunLimit,
 			ReadToken: func(ctx context.Context) (string, error) { return r.GitHub.ReadToken(ctx, repo) }}
 		result, err := r.Agent.Work(ctx, job, agent.Progress{
 			Session: func(id string) error { run.SessionID = id; return save() },
-			Step:    func(n int) error { run.Step = n; return save() },
-			Cost:    func(c float64) error { run.Cost = c; return save() },
+			Step:    func(n int) error { run.Step = max(run.Step, n); return save() },
+			Cost:    func(c float64) error { run.Cost = max(run.Cost, c); return save() },
 			Log:     func(line string) error { run.Log = append(run.Log, line); return save() },
 		})
 		if err != nil {

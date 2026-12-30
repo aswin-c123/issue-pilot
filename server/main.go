@@ -6,6 +6,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -67,10 +68,15 @@ func run() error {
 		return fmt.Errorf("PUBLIC_URL: %w", err)
 	}
 	local := public.Hostname() == "localhost" || public.Hostname() == "127.0.0.1"
-	databaseURL, redisURL := os.Getenv("DATABASE_URL"), os.Getenv("REDIS_URL")
+	// The second names are the ones Neon and Upstash add to a Vercel project.
+	databaseURL, redisURL := env("DATABASE_URL_UNPOOLED", os.Getenv("DATABASE_URL")), env("REDIS_URL", os.Getenv("KV_URL"))
+	workSecret := os.Getenv("CRON_SECRET") // Vercel sends this with its daily call
+	if os.Getenv("VERCEL") != "" && len(workSecret) < 16 {
+		return errors.New("on Vercel, set CRON_SECRET to a long random text")
+	}
 	if local { // the containers from docker-compose.yml
-		databaseURL = env("DATABASE_URL", "postgres://pilot:pilot-dev-only@127.0.0.1:5433/pilot")
-		redisURL = env("REDIS_URL", "redis://127.0.0.1:6380")
+		databaseURL = cmp.Or(databaseURL, "postgres://pilot:pilot-dev-only@127.0.0.1:5433/pilot")
+		redisURL = cmp.Or(redisURL, "redis://127.0.0.1:6380")
 	}
 	if databaseURL == "" || redisURL == "" || (!local && public.Scheme != "https") {
 		return errors.New("on a public server, set DATABASE_URL and REDIS_URL, and use https in PUBLIC_URL")
@@ -82,12 +88,7 @@ func run() error {
 	defer db.Close()
 
 	if command == "admin" {
-		token, hash := auth.NewToken()
-		err := db.CreateInvite(ctx, store.Invite{Name: "admin", Role: "admin", MonthlyLimit: 60, ExpiresAt: time.Now().Add(time.Hour)}, hash)
-		if err == nil {
-			fmt.Printf("Open this link within one hour to create an admin account:\n%s/join#%s\n", public, token)
-		}
-		return err
+		return adminLink(ctx, db, public)
 	}
 	if command != "" {
 		return fmt.Errorf("unknown command %q", command)
@@ -135,6 +136,25 @@ func run() error {
 		r.Agent = agent.Claude{Client: anthropic.NewClient(), AgentID: os.Getenv("CLAUDE_AGENT_ID"), EnvID: os.Getenv("CLAUDE_ENVIRONMENT_ID"),
 			Poll: 3 * time.Second, FileWait: 30 * time.Second, RepositoryBaseHost: s.App.Web}
 	}
+	length := 45 * time.Second // only shorter on a PC, to see slices work
+	if !local {
+		length = 230 * time.Second // Vercel ends a request after 300 seconds, and closing runs can take 55
+	}
+	if workSecret != "" {
+		s.WorkSecret, s.Slice = workSecret, func() { r.Slice(ctx, length) }
+		r.Wake = func(ctx context.Context) {
+			if !r.Queue.Locked(ctx) {
+				wake(ctx, public.String()+"/internal/work", workSecret)
+			}
+		}
+		if has, err := db.HasUsers(ctx); err != nil {
+			return err
+		} else if !has { // there is no command line on Vercel, so the first link goes to the log, which only the owner can read
+			if err := adminLink(ctx, db, public); err != nil {
+				return err
+			}
+		}
+	}
 	if host := os.Getenv("SMTP_HOST"); host != "" {
 		s.MailReady, r.Mail = true, mailer(db, host, public.String())
 	}
@@ -148,7 +168,12 @@ func run() error {
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(listener) }()
 	workers := make(chan struct{})
-	go func() { r.Start(ctx); close(workers) }()
+	go func() {
+		if workSecret == "" {
+			r.Start(ctx)
+		}
+		close(workers)
+	}()
 
 	select {
 	case err := <-failed:
@@ -164,6 +189,36 @@ func run() error {
 	case <-closing.Done():
 	}
 	return err
+}
+
+// adminLink prints a link that creates an admin account.
+func adminLink(ctx context.Context, db *store.Store, public *url.URL) error {
+	token, hash := auth.NewToken()
+	err := db.CreateInvite(ctx, store.Invite{Name: "admin", Role: "admin", MonthlyLimit: 60, ExpiresAt: time.Now().Add(time.Hour)}, hash)
+	if err == nil {
+		fmt.Printf("Open this link within one hour to create an admin account:\n%s/join#%s\n", public, token)
+	}
+	return err
+}
+
+// wake asks this same address for a new slice. The answer comes at once; the work goes on after it.
+func wake(ctx context.Context, address, secret string) {
+	ctx, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer done()
+	req, err := http.NewRequestWithContext(ctx, "POST", address, nil)
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+secret)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		slog.Warn("no quick answer when asking for a slice", "error", err)
+		return
+	}
+	res.Body.Close()
+	if res.StatusCode != 202 {
+		slog.Error("could not ask for a slice", "status", res.StatusCode)
+	}
 }
 
 func readApp() (*github.App, error) {
@@ -184,7 +239,7 @@ func readApp() (*github.App, error) {
 	return a, err
 }
 
-// mailer sends waiting alerts by email, one batch at a time, without holding up the workers.
+// mailer sends waiting alerts by email, one batch at a time.
 func mailer(db interface {
 	TakeMail(context.Context) ([]store.Mail, error)
 }, host, public string) func(context.Context) {
@@ -198,19 +253,17 @@ func mailer(db interface {
 		if !busy.CompareAndSwap(false, true) {
 			return
 		}
-		go func() {
-			defer busy.Store(false)
-			mails, err := db.TakeMail(ctx)
-			if err != nil {
-				slog.Error("could not read waiting emails", "error", err)
+		defer busy.Store(false)
+		mails, err := db.TakeMail(ctx)
+		if err != nil {
+			slog.Error("could not read waiting emails", "error", err)
+		}
+		for _, m := range mails {
+			text := fmt.Sprintf("From: IssuePilot <%s>\r\nTo: <%s>\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n\r\n%s\r\n",
+				from, m.Email, mime.QEncoding.Encode("utf-8", m.Title), m.Body, public)
+			if err := smtp.SendMail(net.JoinHostPort(host, env("SMTP_PORT", "587")), login, from, []string{m.Email}, []byte(text)); err != nil {
+				slog.Error("could not send an email", "alert", m.ID, "error", err)
 			}
-			for _, m := range mails {
-				text := fmt.Sprintf("From: IssuePilot <%s>\r\nTo: <%s>\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n\r\n%s\r\n",
-					from, m.Email, mime.QEncoding.Encode("utf-8", m.Title), m.Body, public)
-				if err := smtp.SendMail(net.JoinHostPort(host, env("SMTP_PORT", "587")), login, from, []string{m.Email}, []byte(text)); err != nil {
-					slog.Error("could not send an email", "alert", m.ID, "error", err)
-				}
-			}
-		}()
+		}
 	}
 }

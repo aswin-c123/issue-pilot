@@ -55,7 +55,17 @@ go run .
 
 To work on the screens only, run `npm run dev`. It uses made-up data and needs no server.
 
-## Put it online
+## Put it online with Vercel
+Vercel builds the `Dockerfile` and runs the Go server. It only runs while it answers a request, so the queue is worked on in slices of about four minutes: each slice asks for the next one, and an unfinished run continues in the same Claude session.
+
+1. In the Vercel project, open *Storage* and add a Postgres database (Neon) and a Redis database (Upstash). Vercel fills in their addresses by itself.
+2. Create a GitHub App as described below, with your Vercel address.
+3. Add these environment variables for *Production*: `PORT=8080`, `TRUST_PROXY=1`, `PUBLIC_URL` (your https address), `CRON_SECRET` (a long random text), the `GITHUB_APP_` values from `.env.example`, `GITHUB_APP_PRIVATE_KEY` (the text of the `.pem` file), and later `ANTHROPIC_API_KEY`, `CLAUDE_AGENT_ID` and `CLAUDE_ENVIRONMENT_ID`.
+4. Deploy, open the address once, and find the link for your admin account in the project's *Logs*.
+
+To get the two Claude IDs, run `go run . setup-agent` in `server` with `ANTHROPIC_API_KEY` set.
+
+## Put it online on your own server
 You need a small server with Docker, a domain that points to it, and Claude API credit.
 
 1. **Create a GitHub App** (GitHub settings, Developer settings, GitHub Apps):

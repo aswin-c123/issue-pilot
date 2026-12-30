@@ -12,7 +12,7 @@ services:
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U pilot"], interval: 2s, retries: 30 }
   redis:
     image: redis:8-alpine
-    command: ["redis-server", "--appendonly", "yes"] # keeps the queue on disk, so a restart does not lose it
+    command: ["redis-server", "--appendonly", "yes", "--databases", "64"] # keeps the queue on disk, so a restart does not lose it. Every test uses its own database number
     ports: ["127.0.0.1:6380:6379"]
     volumes: ["redis:/data"]
     healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 2s, retries: 30 }

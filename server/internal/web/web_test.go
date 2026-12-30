@@ -691,3 +691,56 @@ func TestMissedWebhookIsCaughtUp(t *testing.T) {
 		t.Fatal("older issues started too:", len(runs))
 	}
 }
+
+// On Vercel nothing works between requests. Short slices must carry a long run through, in one Claude session.
+func TestSlices(t *testing.T) {
+	w := newWorld(t)
+	var tries, slicesDone atomic.Int32
+	w.agent.work = func(ctx context.Context, _ agent.Job, p agent.Progress) (agent.Result, error) {
+		if err := p.Log("Read a.js"); err != nil { // like Claude, every continued session is told from the beginning
+			return agent.Result{}, err
+		}
+		if tries.Add(1) >= 4 {
+			return good, nil
+		}
+		p.Step(3)
+		<-ctx.Done()
+		return agent.Result{}, ctx.Err()
+	}
+	w.runner.Places = 1 // idle workers wait five seconds for more work, which would make this test slow
+	w.server.WorkSecret = "slice secret"
+	w.server.Slice = func() { w.runner.Slice(context.Background(), 300*time.Millisecond); slicesDone.Add(1) }
+	ask := func(secret string) int {
+		req, _ := http.NewRequest("POST", w.http.URL+"/internal/work", nil)
+		req.Header.Set("Authorization", "Bearer "+secret)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	w.runner.Wake = func(ctx context.Context) {
+		if !w.runner.Queue.Locked(ctx) {
+			ask("slice secret")
+		}
+	}
+	if ask("wrong") != 401 || ask("") != 401 || slicesDone.Load() != 0 {
+		t.Fatal("a stranger could start work")
+	}
+	p := w.join("meera", "member", 10, shop)
+	p.must(200, "POST", "/api/runs", start(shop, 31)) // starts the first slice; every slice starts the next
+	r := p.wait(31, "review")
+	if w.agent.sessions.Load() != 1 || w.agent.resumed.Load() != 3 || w.agent.closed.Load() != 1 {
+		t.Fatal("sessions", w.agent.sessions.Load(), "resumed", w.agent.resumed.Load(), "closed", w.agent.closed.Load())
+	}
+	if log := fmt.Sprint(r["log"]); strings.Count(log, "Read a.js") != 1 {
+		t.Fatal("the log repeats itself:", log)
+	}
+
+	// A slice that was killed: its lock runs out, and looking at the runs starts the next slice.
+	tries.Store(9)
+	w.redis.Set(context.Background(), "runs:slice", "dead", time.Second)
+	p.must(200, "POST", "/api/runs", start(shop, 28))
+	p.wait(28, "review")
+}

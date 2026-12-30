@@ -128,6 +128,11 @@ func (s *Store) UseInvite(ctx context.Context, tokenHash []byte, username, passw
 	return id, err
 }
 
+func (s *Store) HasUsers(ctx context.Context) (yes bool, err error) {
+	err = s.db.QueryRow(ctx, `select exists(select 1 from users)`).Scan(&yes)
+	return
+}
+
 type Person struct {
 	Username     string  `json:"username"`
 	Role         string  `json:"role"`

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -74,6 +75,10 @@ func (s *Server) setIssueOpen(_ http.ResponseWriter, r *http.Request, u store.Us
 
 func (s *Server) runs(_ http.ResponseWriter, r *http.Request, u store.User) (any, error) {
 	runs, err := s.Store.Runs(r.Context(), u.ID)
+	// If a slice was killed, the first person who looks starts the next one.
+	if s.Runner.Wake != nil && slices.ContainsFunc(runs, func(x store.Run) bool { return x.Status == "queued" || x.Status == "running" }) {
+		s.Runner.Wake(r.Context())
+	}
 	return map[string]any{"runs": runs}, err
 }
 
@@ -118,13 +123,31 @@ func (s *Server) changeRun(_ http.ResponseWriter, r *http.Request, u store.User)
 		if err := s.Store.Change(ctx, u.ID, in.ID, "fixed", "queued", ""); err != nil {
 			return nil, err
 		}
-		return nil, s.Runner.Queue.Add(ctx, in.ID)
+		err := s.Runner.Queue.Add(ctx, in.ID)
+		if s.Runner.Wake != nil {
+			s.Runner.Wake(ctx)
+		}
+		return nil, err
 	case "merge":
 		return nil, s.Runner.Merge(ctx, u.ID, in.ID)
 	case "sync":
 		return nil, s.Runner.Sync(ctx, u.ID, in.ID)
 	}
 	return nil, store.Refuse(400, "Unknown action.")
+}
+
+// work answers at once and then keeps the request open while it works on the queue.
+func (s *Server) work(w http.ResponseWriter, r *http.Request) {
+	if s.WorkSecret == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.WorkSecret)) != 1 {
+		http.Error(w, "not allowed", 401)
+		return
+	}
+	c := http.NewResponseController(w)
+	c.SetReadDeadline(time.Time{}) // a slice takes longer than a normal request may
+	c.SetWriteDeadline(time.Time{})
+	w.WriteHeader(202)
+	c.Flush()
+	s.Slice()
 }
 
 func (s *Server) repos(_ http.ResponseWriter, r *http.Request, u store.User) (any, error) {
